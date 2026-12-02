@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.3] - 2026-12-02
+
+### Fixed: tools installed in a virtualenv were invisible
+Found on a Python project (e-kbe, Versus Claude 0.19.2). Its 324 tests passed through `.venv/bin/pytest`, but `lastTestOutcome` stayed `null`, and every Stop reported "No type-checker, linter, or test suite detected. Task completion is unverified."
+
+- **Test runs called through a path are recognized.** The runner patterns are anchored on the bare name (`^pytest`, `^python -m pytest`), so `.venv/bin/pytest`, `.venv/bin/python -m pytest` and `node_modules/.bin/jest` never counted as test runs. The Phase 6 *tests passing* criterion could therefore not be met. The executable is now also matched by its file name, through `segmentMatchesTest` in `shell-parse`. The test hooks and the S6 pattern normalization in the engine use it too. A path does not turn anything into a runner: `.venv/bin/pip install pytest` is still not a test run.
+- **Stop verification looks in the project's virtualenv.** pytest, ruff and mypy are looked up in `.venv/`, `venv/` and `$VIRTUAL_ENV` before the PATH. The hook does not run inside the activated environment, so a `which`-only lookup never found them. The runner is kept as `[executable, ...args]`, so a path with spaces is not split.
+- Regression tests for both cases.
+
 ## [0.13.2] - 2026-11-27
 
 ### Documentation (no code changes)

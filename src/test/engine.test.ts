@@ -1888,6 +1888,43 @@ test("Stop stop-verify: block = decision/reason with exit 0; a warning goes to t
   assert.ok(typeof wo.systemMessage === "string" && !("additionalContext" in wo));
 });
 
+test("0.13.3: a runner called through a path is a test run (virtualenv, node_modules/.bin)", () => {
+  // e-kbe (Versus Claude): 324 tests green through .venv/bin/pytest, lastTestOutcome stayed null.
+  assert.ok(isTestCommand(".venv/bin/pytest -q"));
+  assert.ok(isTestCommand(".venv/bin/python -m pytest tests/"));
+  assert.ok(isTestCommand("/home/u/proj/.venv/bin/python3.12 -m pytest"));
+  assert.ok(isTestCommand("cd sub && ../.venv/bin/pytest; echo \"VERSUS_TEST_EXIT=$?\""));
+  assert.ok(isTestCommand("C:/proj/.venv/Scripts/pytest.exe -q"));
+  assert.ok(isTestCommand("node_modules/.bin/jest --ci"));
+  assert.ok(isTestCommand("./gradlew test"), "patterns that already allowed ./ still match");
+  // A path does not make anything a runner: the NAME still has to be one.
+  assert.strictEqual(isTestCommand(".venv/bin/pip install pytest"), false);
+  assert.strictEqual(isTestCommand("/usr/bin/cat pytest.ini"), false);
+  assert.strictEqual(isTestCommand(".venv/bin/ruff check ."), false);
+});
+
+test("0.13.3: Stop finds pytest in the project's .venv, not only on the PATH", () => {
+  if (process.platform === "win32") return; // the fake runner below is a POSIX script
+  toPhase5();
+  const bin = path.join(workspace, ".venv", "bin");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(workspace, "pyproject.toml"), "[project]\nname = 'x'\n");
+  const pytest = path.join(bin, "pytest");
+  try {
+    fs.writeFileSync(pytest, "#!/bin/sh\necho '1 failed'\nexit 1\n", { mode: 0o755 });
+    const b = runHook("stop-verify", { stop_hook_active: false });
+    const bo = assertJsonContract(b.stdout, "Stop");
+    assert.strictEqual(bo.decision, "block", "a failing venv suite must block, not read as 'no test suite'");
+    assert.ok(String(bo.reason).includes(".venv/bin/pytest"), "the report names the runner it used");
+    fs.writeFileSync(pytest, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const p = runHook("stop-verify", { stop_hook_active: false });
+    assert.ok(!p.stdout.includes("No type-checker"), "a green venv suite is a verification, not an absence");
+  } finally {
+    fs.rmSync(path.join(workspace, ".venv"), { recursive: true, force: true });
+    fs.rmSync(path.join(workspace, "pyproject.toml"), { force: true });
+  }
+});
+
 
 test("update_project_spec returns the delta and counts, not the whole (ever-growing) spec", () => {
   engine.initProject("Test", "Desc");
